@@ -2,11 +2,16 @@
 Google Maps API yardımcı fonksiyonları
 ======================================
 
-Bu modül üç Google Maps Platform servisini doğrudan HTTP (REST) çağrısı ile kullanır:
+Bu modül iki Google Maps Platform servisini doğrudan HTTP (REST) çağrısı ile kullanır:
 
-1. Geocoding API        -> adres / mahalle adı  ==>  (enlem, boylam)
-2. Distance Matrix API  -> N x N araç yolu mesafesi (metre) ve süresi (saniye)
-3. Directions API       -> iki nokta arasındaki gerçek yol çizgisi (encoded polyline)
+1. Geocoding API -> adres / mahalle adı  ==>  (enlem, boylam)
+2. Routes API
+   a) computeRouteMatrix -> N x N araç yolu mesafesi (metre) ve süresi (saniye)
+   b) computeRoutes      -> iki nokta arasındaki gerçek yol çizgisi (encoded polyline)
+
+Not: Eski "Distance Matrix API" ve "Directions API", Mart 2025'ten sonra açılan
+Google Cloud projelerinde etkinleştirilemiyor ("legacy API"). Bu yüzden yerlerine
+Google'ın önerdiği yeni Routes API kullanılmıştır; yaptığı iş aynıdır.
 
 `googlemaps` kütüphanesi yerine `requests` kullandık; böylece her isteğin hangi
 URL'ye, hangi parametrelerle gittiği açıkça görülebiliyor (sunumda anlatması kolay).
@@ -19,16 +24,12 @@ API anahtarı ASLA koda yazılmaz. `get_api_key()` sırasıyla şunlara bakar:
 from __future__ import annotations
 
 import os
-import time
 
 import requests
 
 GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
-DISTANCE_MATRIX_URL = "https://maps.googleapis.com/maps/api/distancematrix/json"
-DIRECTIONS_URL = "https://maps.googleapis.com/maps/api/directions/json"
-
-# Distance Matrix API tek istekte en fazla 100 "eleman" (origin x destination) kabul eder.
-MAX_ELEMENTS_PER_REQUEST = 100
+ROUTE_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
+ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 
 
 # ---------------------------------------------------------------------------
@@ -60,14 +61,31 @@ def get_api_key() -> str | None:
 
 
 def _get(url: str, params: dict) -> dict:
-    """Ortak GET isteği: hata durumunu anlaşılır bir mesaja çevirir."""
-    response = requests.get(url, params=params, timeout=30)
-    response.raise_for_status()
-    data = response.json()
+    """Geocoding için GET isteği: hata durumunu anlaşılır bir mesaja çevirir."""
+    data = requests.get(url, params=params, timeout=30).json()
     status = data.get("status")
     if status not in ("OK", "ZERO_RESULTS"):
         raise RuntimeError(f"Google API hatası: {status} - {data.get('error_message', '')}")
     return data
+
+
+def _post_routes(url: str, body: dict, field_mask: str, api_key: str):
+    """Routes API için POST isteği. Anahtar ve istenen alanlar başlıkta (header) gönderilir."""
+    headers = {
+        "Content-Type": "application/json",
+        "X-Goog-Api-Key": api_key,
+        "X-Goog-FieldMask": field_mask,  # sadece ihtiyacımız olan alanlar döner
+    }
+    response = requests.post(url, json=body, headers=headers, timeout=60)
+    data = response.json()
+    if response.status_code != 200:
+        err = data[0]["error"] if isinstance(data, list) else data.get("error", {})
+        raise RuntimeError(f"Routes API hatası: {err.get('status')} - {err.get('message')}")
+    return data
+
+
+def _waypoint(lat: float, lng: float) -> dict:
+    return {"waypoint": {"location": {"latLng": {"latitude": lat, "longitude": lng}}}}
 
 
 # ---------------------------------------------------------------------------
@@ -87,58 +105,51 @@ def geocode(address: str, api_key: str) -> tuple[float, float, str] | None:
 
 
 # ---------------------------------------------------------------------------
-# 2) Distance Matrix
+# 2) Mesafe / süre matrisi (Routes API - computeRouteMatrix)
 # ---------------------------------------------------------------------------
 def distance_matrix(coords: list[tuple[float, float]], api_key: str):
     """Tüm noktalar arası ARAÇ YOLU mesafe (km) ve süre (dk) matrislerini döndürür.
 
-    16 nokta -> 16 x 16 = 256 eleman. API limiti 100 eleman olduğu için
-    origin'leri küçük parçalara bölüp (ör. 6 satır x 16 sütun = 96 eleman)
-    birden fazla istek atıyoruz ve sonuçları tek matriste birleştiriyoruz.
+    16 nokta -> 16 x 16 = 256 eleman; Routes API tek istekte 625 elemana kadar
+    izin verdiği için tek bir istek yeterli. Cevap, her (origin, destination)
+    çifti için ayrı bir satır olarak gelir; bunları N x N matrise yerleştiriyoruz.
     """
     n = len(coords)
     dist_km = [[0.0] * n for _ in range(n)]
     dur_min = [[0.0] * n for _ in range(n)]
 
-    as_text = [f"{lat},{lng}" for lat, lng in coords]
-    rows_per_request = max(1, MAX_ELEMENTS_PER_REQUEST // n)
+    waypoints = [_waypoint(lat, lng) for lat, lng in coords]
+    body = {
+        "origins": waypoints,
+        "destinations": waypoints,
+        "travelMode": "DRIVE",  # araçla sürüş mesafesi (kuş uçuşu DEĞİL)
+        "routingPreference": "TRAFFIC_UNAWARE",  # trafikten bağımsız, sabit sonuç
+    }
+    elements = _post_routes(
+        ROUTE_MATRIX_URL, body, "originIndex,destinationIndex,distanceMeters,duration,condition", api_key
+    )
 
-    for start in range(0, n, rows_per_request):
-        origin_idx = list(range(start, min(start + rows_per_request, n)))
-        data = _get(
-            DISTANCE_MATRIX_URL,
-            {
-                "origins": "|".join(as_text[i] for i in origin_idx),
-                "destinations": "|".join(as_text),
-                "mode": "driving",  # araçla sürüş mesafesi (kuş uçuşu DEĞİL)
-                "units": "metric",
-                "key": api_key,
-            },
-        )
-        for row_pos, i in enumerate(origin_idx):
-            for j, element in enumerate(data["rows"][row_pos]["elements"]):
-                if i == j:
-                    continue
-                if element["status"] != "OK":
-                    raise RuntimeError(f"{i}->{j} için rota bulunamadı: {element['status']}")
-                dist_km[i][j] = element["distance"]["value"] / 1000.0  # metre -> km
-                dur_min[i][j] = element["duration"]["value"] / 60.0  # saniye -> dakika
-        time.sleep(0.2)  # API'ye nazik davranalım
+    for el in elements:
+        i, j = el.get("originIndex", 0), el.get("destinationIndex", 0)
+        if i == j:
+            continue
+        if el.get("condition") != "ROUTE_EXISTS":
+            raise RuntimeError(f"{i}->{j} için rota bulunamadı: {el.get('condition')}")
+        dist_km[i][j] = el.get("distanceMeters", 0) / 1000.0  # metre -> km
+        dur_min[i][j] = float(el["duration"].rstrip("s")) / 60.0  # "754s" -> dakika
     return dist_km, dur_min
 
 
 # ---------------------------------------------------------------------------
-# 3) Directions (harita üzerinde gerçek yol çizgisi için)
+# 3) Yol çizgisi (Routes API - computeRoutes), harita için
 # ---------------------------------------------------------------------------
 def directions_polyline(a: tuple[float, float], b: tuple[float, float], api_key: str):
     """a -> b arasındaki gerçek yolu [(lat, lng), ...] nokta listesi olarak döndürür."""
-    data = _get(
-        DIRECTIONS_URL,
-        {"origin": f"{a[0]},{a[1]}", "destination": f"{b[0]},{b[1]}", "mode": "driving", "key": api_key},
-    )
-    if not data["routes"]:
+    body = {"origin": _waypoint(*a)["waypoint"], "destination": _waypoint(*b)["waypoint"], "travelMode": "DRIVE"}
+    data = _post_routes(ROUTES_URL, body, "routes.polyline.encodedPolyline", api_key)
+    if not data.get("routes"):
         return [a, b]
-    return decode_polyline(data["routes"][0]["overview_polyline"]["points"])
+    return decode_polyline(data["routes"][0]["polyline"]["encodedPolyline"])
 
 
 def decode_polyline(encoded: str) -> list[tuple[float, float]]:

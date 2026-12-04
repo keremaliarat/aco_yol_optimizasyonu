@@ -20,7 +20,7 @@ aco_yol_optimizasyonu/
 ├── aco_usak_ariza.ipynb      # Adım adım açıklamalı notebook
 ├── src/
 │   ├── aco.py                # Karınca Kolonisi Algoritması (yorumlu)
-│   ├── google_maps.py        # Geocoding, Distance Matrix, Directions API çağrıları
+│   ├── google_maps.py        # Geocoding ve Routes API çağrıları
 │   └── data.py               # Önbellek (CSV/JSON) okuma-yazma, fallback veri
 ├── data/
 │   ├── locations.json        # Depo + 15 mahalle (Google'a gönderilecek adresler)
@@ -47,18 +47,19 @@ bulunamazsa otomatik olarak yedek adres (Uşak Cumhuriyet Meydanı) kullanılır
 ```
 locations.json ──Geocoding API──► coordinates.csv
                                        │
-                         Distance Matrix API (driving)
+               Routes API – computeRouteMatrix (driving)
                                        ▼
                      distance_km.csv  +  duration_min.csv   ◄── uygulama BURADAN okur
                                        │
-                                     ACO ──► en iyi tur ──Directions API──► haritada gerçek yol çizgisi
+                                     ACO ──► en iyi tur ──Routes API──► haritada gerçek yol çizgisi
                                                                             (route_legs.json'a önbelleklenir)
 ```
 
 * API **yalnızca bir kez** çağrılır, sonuçlar `data/google/` altına CSV/JSON olarak kaydedilir.
   Uygulama sonraki açılışlarda API'ye gitmez (hızlı ve ücretsiz kotayı harcamaz).
-* Distance Matrix API tek istekte en fazla 100 eleman kabul ettiği için 16 × 16 = 256'lık matris
-  6'şar satırlık parçalar halinde istenip birleştirilir.
+* Mesafe matrisi için Google'ın yeni **Routes API**'si (`computeRouteMatrix`) kullanılır. Eski
+  "Distance Matrix API" ve "Directions API", Mart 2025'ten sonra açılan projelerde "legacy" olduğu için
+  etkinleştirilemiyor; Routes API aynı işi yapar. 16 × 16 = 256 elemanlık matris tek istekte alınır.
 * Google mesafeleri tek yönlü yollar nedeniyle **asimetrik** olabilir (A→B ≠ B→A); algoritma bunu destekler.
 
 > ⚠️ **API anahtarı olmadan** uygulama `data/fallback/` klasöründeki **TAHMİNİ** veriyle açılır
@@ -103,8 +104,8 @@ pip install -r requirements.txt
 ### 🔑 Google Maps API anahtarı
 
 1. [Google Cloud Console](https://console.cloud.google.com/)'da bir proje oluşturun, faturalandırmayı açın (aylık ücretsiz kullanım hakkı vardır).
-2. **Geocoding API**, **Distance Matrix API** ve **Directions API**'yi etkinleştirin.
-3. *APIs & Services → Credentials* bölümünden bir API anahtarı oluşturun (tercihen bu üç API ile sınırlandırın).
+2. *APIs & Services → Library* bölümünden **Geocoding API** ve **Routes API**'yi etkinleştirin.
+3. *APIs & Services → Credentials* bölümünden bir API anahtarı oluşturun (tercihen bu iki API ile sınırlandırın).
 4. Anahtarı **iki yoldan biriyle** projeye verin:
 
 ```bash
@@ -146,4 +147,4 @@ Notebook için: `jupyter notebook aco_usak_ariza.ipynb` (grafikler `figure/` kla
 
 ## 🛠️ Kullanılan teknolojiler
 
-Python 3.10+, NumPy, pandas, requests, Streamlit, Folium (streamlit-folium), Plotly, Matplotlib, Google Maps Platform (Geocoding, Distance Matrix, Directions).
+Python 3.10+, NumPy, pandas, requests, Streamlit, Folium (streamlit-folium), Plotly, Matplotlib, Google Maps Platform (Geocoding API, Routes API).

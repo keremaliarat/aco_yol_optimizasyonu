@@ -70,7 +70,7 @@ def _save_dataset(folder: Path, coords_df: pd.DataFrame, dist, dur, legs: dict, 
 # 1) GERÇEK veri: Google API ile oluştur
 # ---------------------------------------------------------------------------
 def build_google_dataset(api_key: str, log=print) -> None:
-    """Geocoding + Distance Matrix çağrılarını yapıp data/google/ altına kaydeder."""
+    """Geocoding + Routes API (mesafe matrisi) çağrılarını yapıp data/google/ altına kaydeder."""
     from src import google_maps as gm
 
     rows = []
@@ -87,12 +87,12 @@ def build_google_dataset(api_key: str, log=print) -> None:
 
     coords_df = pd.DataFrame(rows)
     coords = list(zip(coords_df["lat"], coords_df["lng"]))
-    log("Distance Matrix API çağrılıyor...")
+    log("Routes API ile mesafe/süre matrisi alınıyor...")
     dist, dur = gm.distance_matrix(coords, api_key)
 
     meta = {
         "source": "google",
-        "label": "Google Maps Geocoding + Distance Matrix API (gerçek araç yolu verisi)",
+        "label": "Google Maps Geocoding + Routes API (gerçek araç yolu verisi)",
         "created_at": datetime.now().isoformat(timespec="seconds"),
     }
     _save_dataset(GOOGLE_DIR, coords_df, dist, dur, legs={}, meta=meta)
@@ -147,7 +147,7 @@ def load_dataset(prefer: str = "google") -> dict:
 def route_geometry(dataset: dict, tour: list[int], api_key: str | None) -> tuple[list[list[tuple[float, float]]], bool]:
     """Turdaki her ardışık nokta çifti (i -> j) için yol çizgisini döndürür.
 
-    Gerçek veri + API anahtarı varsa Directions API'den gerçek yol çizgisi alınır ve
+    Gerçek veri + API anahtarı varsa Routes API'den gerçek yol çizgisi alınır ve
     route_legs.json'a önbelleğe yazılır (aynı parça bir daha istenmez).
     Aksi halde iki nokta düz çizgiyle birleştirilir.
     Döndürür: (parça listesi, gerçek_yol_mu)
