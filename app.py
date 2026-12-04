@@ -46,13 +46,13 @@ with st.sidebar:
     evaporation = st.slider("ρ (rho) – buharlaşma oranı", 0.01, 0.99, 0.10, step=0.01)
     Q = st.number_input("Q – feromon sabiti", min_value=1.0, max_value=10000.0, value=100.0, step=10.0)
     fixed_seed = st.checkbox("Sabit rastgelelik (seed=42)", value=True, help="İşaretliyse her çalıştırmada aynı sonuç çıkar.")
-    run = st.button("🐜 Algoritmayı Başlat", type="primary", width="stretch")
+    run = st.button("🐜 Algoritmayı Başlat", type="primary")
 
     st.divider()
     st.subheader("🔑 Google Maps verisi")
     if API_KEY:
         st.success("API anahtarı bulundu.")
-        if st.button("Koordinat ve mesafeleri Google'dan yeniden çek", width="stretch"):
+        if st.button("Koordinat ve mesafeleri Google'dan yeniden çek"):
             with st.status("Google Maps API çağrılıyor...", expanded=True) as status:
                 build_google_dataset(API_KEY, log=st.write)
                 status.update(label="Veriler kaydedildi (data/google/)", state="complete")
@@ -101,7 +101,7 @@ if "result" not in st.session_state:
         color = "red" if i == 0 else "blue"
         folium.Marker([r.lat, r.lng], tooltip=r["name"], icon=folium.Icon(color=color, icon="bolt", prefix="fa")).add_to(m)
     st_folium(m, height=480, use_container_width=True, returned_objects=[])
-    st.dataframe(coords_df, width="stretch", hide_index=True)
+    st.dataframe(coords_df, hide_index=True)
     st.stop()
 
 # ---------------------------------------------------------------------------
@@ -153,7 +153,7 @@ with right:
     fig.add_trace(go.Scatter(x=x, y=res.best_per_iteration, name="Şimdiye kadarki en iyi", line=dict(color="#d62728", width=3)))
     fig.update_layout(xaxis_title="İterasyon", yaxis_title=f"Tur uzunluğu ({unit})", height=380,
                       legend=dict(orientation="h", y=-0.25), margin=dict(l=10, r=10, t=10, b=10))
-    st.plotly_chart(fig, width="stretch")
+    st.plotly_chart(fig)
 
     st.subheader("🧭 Ziyaret sırası")
     legs = [
@@ -161,7 +161,7 @@ with right:
          "Mesafe (km)": round(data["distance"][i][j], 2), "Süre (dk)": round(data["duration"][i][j], 1)}
         for k, (i, j) in enumerate(zip(tour[:-1], tour[1:]))
     ]
-    st.dataframe(pd.DataFrame(legs), width="stretch", hide_index=True, height=300)
+    st.dataframe(pd.DataFrame(legs), hide_index=True, height=300)
 
 with st.expander("Mesafe / süre matrisini göster"):
     tab1, tab2 = st.tabs(["Mesafe (km)", "Süre (dk)"])
