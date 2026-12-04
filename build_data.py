@@ -23,4 +23,5 @@ if __name__ == "__main__":
     if not key:
         sys.exit("HATA: GOOGLE_MAPS_API_KEY bulunamadı. .env.example dosyasını .env olarak kopyalayıp anahtarınızı yazın.")
     print("Google Geocoding API ile koordinatlar alınıyor...")
-    build_google_dataset(key)
+    if not build_google_dataset(key):
+        sys.exit(1)

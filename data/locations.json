@@ -1,21 +1,102 @@
 {
-  "_aciklama": "Senaryo2: Uşak'ta 15 farklı mahallede eş zamanlı elektrik arızası. İlk kayıt (index 0) DEPO'dur: ekip buradan çıkar ve buraya döner. 'query' alanı Google Geocoding API'ye gönderilen adrestir. 'yaklasik_lat/lng' alanları SADECE API anahtarı yokken kullanılan, elle girilmiş YAKLAŞIK değerlerdir; gerçek koordinatlar build_data.py ile Google'dan alınır.",
+  "_aciklama": "Senaryo2: Uşak'ta 15 farklı mahallede eş zamanlı elektrik arızası. İlk kayıt (index 0) DEPO'dur: ekip buradan çıkar ve buraya döner. 'query' alanı Google Geocoding API'ye gönderilen adrestir. 'yaklasik_lat/lng' alanları Google Geocoding'den bir kez alınmış koordinatlardır ve SADECE API anahtarı yokken TAHMİNİ (fallback) veri üretmek için kullanılır; gerçek koordinatlar build_data.py ile data/google/ altına yazılır.",
   "locations": [
-    {"name": "Elektrik Dağıtım Uşak İşletme (Depo)", "query": "Osmangazi Elektrik Dağıtım Uşak, Uşak, Türkiye", "yedek_query": "Cumhuriyet Meydanı, Merkez, Uşak, Türkiye", "yaklasik_lat": 38.6742, "yaklasik_lng": 29.4058},
-    {"name": "Kemalöz Mahallesi",           "query": "Kemalöz Mahallesi, Merkez, Uşak, Türkiye",           "yaklasik_lat": 38.6930, "yaklasik_lng": 29.4210},
-    {"name": "Atatürk Mahallesi",           "query": "Atatürk Mahallesi, Merkez, Uşak, Türkiye",           "yaklasik_lat": 38.6800, "yaklasik_lng": 29.3990},
-    {"name": "Cumhuriyet Mahallesi",        "query": "Cumhuriyet Mahallesi, Merkez, Uşak, Türkiye",        "yaklasik_lat": 38.6705, "yaklasik_lng": 29.4110},
-    {"name": "Fatih Mahallesi",             "query": "Fatih Mahallesi, Merkez, Uşak, Türkiye",             "yaklasik_lat": 38.6660, "yaklasik_lng": 29.3960},
-    {"name": "İslice Mahallesi",            "query": "İslice Mahallesi, Merkez, Uşak, Türkiye",            "yaklasik_lat": 38.6640, "yaklasik_lng": 29.4180},
-    {"name": "Karaağaç Mahallesi",          "query": "Karaağaç Mahallesi, Merkez, Uşak, Türkiye",          "yaklasik_lat": 38.6840, "yaklasik_lng": 29.4120},
-    {"name": "Dikilitaş Mahallesi",         "query": "Dikilitaş Mahallesi, Merkez, Uşak, Türkiye",         "yaklasik_lat": 38.6600, "yaklasik_lng": 29.4060},
-    {"name": "Elmalıdere Mahallesi",        "query": "Elmalıdere Mahallesi, Merkez, Uşak, Türkiye",        "yaklasik_lat": 38.6550, "yaklasik_lng": 29.3900},
-    {"name": "Durak Mahallesi",             "query": "Durak Mahallesi, Merkez, Uşak, Türkiye",             "yaklasik_lat": 38.6770, "yaklasik_lng": 29.4250},
-    {"name": "Ünalan Mahallesi",            "query": "Ünalan Mahallesi, Merkez, Uşak, Türkiye",            "yaklasik_lat": 38.6880, "yaklasik_lng": 29.3920},
-    {"name": "Kurtuluş Mahallesi",          "query": "Kurtuluş Mahallesi, Merkez, Uşak, Türkiye",          "yaklasik_lat": 38.6730, "yaklasik_lng": 29.3870},
-    {"name": "Bozkuş Mahallesi",            "query": "Bozkuş Mahallesi, Merkez, Uşak, Türkiye",            "yaklasik_lat": 38.6980, "yaklasik_lng": 29.4040},
-    {"name": "Esentepe Mahallesi",          "query": "Esentepe Mahallesi, Merkez, Uşak, Türkiye",          "yaklasik_lat": 38.6620, "yaklasik_lng": 29.4320},
-    {"name": "Mehmet Akif Ersoy Mahallesi", "query": "Mehmet Akif Ersoy Mahallesi, Merkez, Uşak, Türkiye", "yaklasik_lat": 38.6510, "yaklasik_lng": 29.4100},
-    {"name": "Aybey Mahallesi",             "query": "Aybey Mahallesi, Merkez, Uşak, Türkiye",             "yaklasik_lat": 38.6870, "yaklasik_lng": 29.4360}
+    {
+      "name": "Elektrik Dağıtım Uşak İşletme (Depo)",
+      "query": "Osmangazi Elektrik Dağıtım Uşak, Uşak, Türkiye",
+      "yedek_query": "Cumhuriyet Meydanı, Merkez, Uşak, Türkiye",
+      "yaklasik_lat": 38.65248,
+      "yaklasik_lng": 29.44375
+    },
+    {
+      "name": "Kemalöz Mahallesi",
+      "query": "Kemalöz Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.67,
+      "yaklasik_lng": 29.37439
+    },
+    {
+      "name": "Atatürk Mahallesi",
+      "query": "Atatürk Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.65884,
+      "yaklasik_lng": 29.42374
+    },
+    {
+      "name": "Cumhuriyet Mahallesi",
+      "query": "Cumhuriyet Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.65403,
+      "yaklasik_lng": 29.39762
+    },
+    {
+      "name": "Fatih Mahallesi",
+      "query": "Fatih Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.64603,
+      "yaklasik_lng": 29.40923
+    },
+    {
+      "name": "Dikilitaş Mahallesi",
+      "query": "Dikilitaş Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.6844,
+      "yaklasik_lng": 29.37439
+    },
+    {
+      "name": "Mehmet Akif Ersoy Mahallesi",
+      "query": "Mehmet Akif Ersoy Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.68603,
+      "yaklasik_lng": 29.43825
+    },
+    {
+      "name": "Işık Mahallesi",
+      "query": "Işık Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.68602,
+      "yaklasik_lng": 29.39907
+    },
+    {
+      "name": "Kalfa Mahallesi",
+      "query": "Kalfa Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.66745,
+      "yaklasik_lng": 29.45571
+    },
+    {
+      "name": "Köme Mahallesi",
+      "query": "Köme Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.68083,
+      "yaklasik_lng": 29.40705
+    },
+    {
+      "name": "Kurtuluş Mahallesi",
+      "query": "Kurtuluş Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.67443,
+      "yaklasik_lng": 29.40415
+    },
+    {
+      "name": "İslice Mahallesi",
+      "query": "İslice Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.67643,
+      "yaklasik_lng": 29.40777
+    },
+    {
+      "name": "Durak Mahallesi",
+      "query": "Durak Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.67243,
+      "yaklasik_lng": 29.41358
+    },
+    {
+      "name": "Elmalıdere Mahallesi",
+      "query": "Elmalıdere Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.69083,
+      "yaklasik_lng": 29.42083
+    },
+    {
+      "name": "Ünalan Mahallesi",
+      "query": "Ünalan Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.67482,
+      "yaklasik_lng": 29.39616
+    },
+    {
+      "name": "Aybey Mahallesi",
+      "query": "Aybey Mahallesi, Uşak Merkez/Uşak, Türkiye",
+      "yaklasik_lat": 38.69402,
+      "yaklasik_lng": 29.40923
+    }
   ]
 }

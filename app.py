@@ -54,8 +54,11 @@ with st.sidebar:
         st.success("API anahtarı bulundu.")
         if st.button("Koordinat ve mesafeleri Google'dan yeniden çek"):
             with st.status("Google Maps API çağrılıyor...", expanded=True) as status:
-                build_google_dataset(API_KEY, log=st.write)
-                status.update(label="Veriler kaydedildi (data/google/)", state="complete")
+                if build_google_dataset(API_KEY, log=st.write):
+                    status.update(label="Veriler kaydedildi (data/google/)", state="complete")
+                else:
+                    status.update(label="Kota doldu, kısmi veri kaydedildi. Yarın tekrar deneyin.", state="error")
+                    st.stop()
             st.session_state.data_version += 1
             st.session_state.pop("result", None)
             st.rerun()

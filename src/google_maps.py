@@ -4,10 +4,15 @@ Google Maps API yardımcı fonksiyonları
 
 Bu modül iki Google Maps Platform servisini doğrudan HTTP (REST) çağrısı ile kullanır:
 
-1. Geocoding API -> adres / mahalle adı  ==>  (enlem, boylam)
+1. Geocoding API (v4) -> adres / mahalle adı  ==>  (enlem, boylam)
 2. Routes API
    a) computeRouteMatrix -> N x N araç yolu mesafesi (metre) ve süresi (saniye)
-   b) computeRoutes      -> iki nokta arasındaki gerçek yol çizgisi (encoded polyline)
+   b) computeRoutes      -> iki nokta arasındaki rota: mesafe, süre ve yol çizgisi
+
+Ücretsiz "Maps Demo Key" (faturalandırma gerektirmeyen deneme anahtarı) Geocoding v4 ve
+computeRoutes'a izin verir ama computeRouteMatrix'e izin vermez ve günlük kotası düşüktür.
+Bu durumda matris, nokta çiftleri için computeRoutes çağrılarak parça parça doldurulur
+(bkz. src/data.py -> _pairwise_with_cache).
 
 Not: Eski "Distance Matrix API" ve "Directions API", Mart 2025'ten sonra açılan
 Google Cloud projelerinde etkinleştirilemiyor ("legacy API"). Bu yüzden yerlerine
@@ -27,7 +32,7 @@ import os
 
 import requests
 
-GEOCODE_URL = "https://maps.googleapis.com/maps/api/geocode/json"
+GEOCODE_URL = "https://geocode.googleapis.com/v4/geocode/address/"
 ROUTE_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 
@@ -41,7 +46,8 @@ def get_api_key() -> str | None:
     try:
         import streamlit as st
 
-        key = st.secrets.get("GOOGLE_MAPS_API_KEY")  # dosya yoksa hata fırlatabilir
+        # st.secrets'i sadece uygulama Streamlit içinde çalışıyorsa oku (build_data.py'de uyarı vermesin)
+        key = st.secrets.get("GOOGLE_MAPS_API_KEY") if st.runtime.exists() else None  # dosya yoksa hata fırlatabilir
         if key:
             return str(key)
     except Exception:
@@ -60,15 +66,6 @@ def get_api_key() -> str | None:
     return None
 
 
-def _get(url: str, params: dict) -> dict:
-    """Geocoding için GET isteği: hata durumunu anlaşılır bir mesaja çevirir."""
-    data = requests.get(url, params=params, timeout=30).json()
-    status = data.get("status")
-    if status not in ("OK", "ZERO_RESULTS"):
-        raise RuntimeError(f"Google API hatası: {status} - {data.get('error_message', '')}")
-    return data
-
-
 def _post_routes(url: str, body: dict, field_mask: str, api_key: str):
     """Routes API için POST isteği. Anahtar ve istenen alanlar başlıkta (header) gönderilir."""
     headers = {
@@ -77,11 +74,22 @@ def _post_routes(url: str, body: dict, field_mask: str, api_key: str):
         "X-Goog-FieldMask": field_mask,  # sadece ihtiyacımız olan alanlar döner
     }
     response = requests.post(url, json=body, headers=headers, timeout=60)
+    return _check(response)
+
+
+def _check(response):
+    """Google'ın hata cevabını anlaşılır bir mesaja çevirir."""
     data = response.json()
     if response.status_code != 200:
         err = data[0]["error"] if isinstance(data, list) else data.get("error", {})
-        raise RuntimeError(f"Routes API hatası: {err.get('status')} - {err.get('message')}")
+        raise GoogleAPIError(err.get("status", ""), err.get("message", ""))
     return data
+
+
+class GoogleAPIError(RuntimeError):
+    def __init__(self, status: str, message: str):
+        super().__init__(f"Google API hatası: {status} - {message}")
+        self.status = status
 
 
 def _waypoint(lat: float, lng: float) -> dict:
@@ -96,12 +104,18 @@ def geocode(address: str, api_key: str) -> tuple[float, float, str] | None:
 
     Döndürür: (enlem, boylam, Google'ın bulduğu tam adres) ya da bulunamazsa None.
     """
-    data = _get(GEOCODE_URL, {"address": address, "key": api_key, "language": "tr", "region": "tr"})
-    if not data["results"]:
+    response = requests.get(
+        GEOCODE_URL + requests.utils.quote(address, safe=""),  # "/" da kodlanmalı
+        params={"languageCode": "tr", "regionCode": "TR"},
+        headers={"X-Goog-Api-Key": api_key},
+        timeout=30,
+    )
+    data = _check(response)
+    if not data.get("results"):
         return None
     best = data["results"][0]
-    loc = best["geometry"]["location"]
-    return loc["lat"], loc["lng"], best["formatted_address"]
+    loc = best["location"]
+    return loc["latitude"], loc["longitude"], best.get("formattedAddress", "")
 
 
 # ---------------------------------------------------------------------------
@@ -138,6 +152,14 @@ def distance_matrix(coords: list[tuple[float, float]], api_key: str):
         dist_km[i][j] = el.get("distanceMeters", 0) / 1000.0  # metre -> km
         dur_min[i][j] = float(el["duration"].rstrip("s")) / 60.0  # "754s" -> dakika
     return dist_km, dur_min
+
+
+def route_between(a: tuple[float, float], b: tuple[float, float], api_key: str) -> tuple[float, float]:
+    """Tek bir a -> b rotasının araç yolu mesafesi (km) ve süresi (dk). computeRoutes kullanır."""
+    body = {"origin": _waypoint(*a)["waypoint"], "destination": _waypoint(*b)["waypoint"], "travelMode": "DRIVE"}
+    route = _post_routes(ROUTES_URL, body, "routes.distanceMeters,routes.duration", api_key)["routes"][0]
+    # Aynı noktaysa Google bu alanları hiç göndermez -> 0 kabul et
+    return route.get("distanceMeters", 0) / 1000.0, float(route.get("duration", "0s").rstrip("s")) / 60.0
 
 
 # ---------------------------------------------------------------------------
