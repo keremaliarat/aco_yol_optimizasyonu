@@ -31,8 +31,13 @@ if secim == "Mesafe (km)":
 else:
     matris = veri["duration"]
 
+# Butona basınca sonucu st.session_state içinde saklıyoruz.
+# Streamlit her etkileşimde sayfayı baştan çalıştırdığı için, saklamazsak harita kaybolur.
 if st.sidebar.button("Başlat"):
-    tur, uzunluk, gecmis = aco(matris, karinca, iterasyon, alpha, beta, rho, Q)
+    st.session_state["sonuc"] = aco(matris, karinca, iterasyon, alpha, beta, rho, Q)
+
+if "sonuc" in st.session_state:
+    tur, uzunluk, gecmis = st.session_state["sonuc"]
 
     st.subheader(f"Sonuç: {uzunluk:.2f} {secim}")
 
@@ -50,7 +55,7 @@ if st.sidebar.button("Başlat"):
         if adim < len(tur) - 1:
             folium.Marker([lat, lng], tooltip=f"{adim}. {noktalar['name'][i]}").add_to(harita)
     folium.PolyLine(rota, color="red").add_to(harita)
-    st_folium(harita, width=700, height=450)
+    st_folium(harita, width=700, height=450, returned_objects=[])
 
     # İterasyon grafiği
     st.subheader("İterasyonlara göre en kısa mesafe")
