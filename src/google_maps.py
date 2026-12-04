@@ -2,7 +2,6 @@
 #   geocode()          -> Geocoding API: adres -> (enlem, boylam)
 #   distance_matrix()  -> Routes API computeRouteMatrix: N x N mesafe / süre
 #   route_between()    -> Routes API computeRoutes: tek rota (Demo Key matrise izin vermediği için)
-#   directions_polyline() -> haritada gerçek yol çizgisi
 # API anahtarı .env veya .streamlit/secrets.toml dosyasından okunur, koda yazılmaz.
 
 from __future__ import annotations
@@ -136,40 +135,3 @@ def route_between(a: tuple[float, float], b: tuple[float, float], api_key: str) 
     route = _post_routes(ROUTES_URL, body, "routes.distanceMeters,routes.duration", api_key)["routes"][0]
     # Aynı noktaysa Google bu alanları hiç göndermez -> 0 kabul et
     return route.get("distanceMeters", 0) / 1000.0, float(route.get("duration", "0s").rstrip("s")) / 60.0
-
-
-# --- 3) Yol çizgisi (Routes API - computeRoutes), harita için ---
-def directions_polyline(a: tuple[float, float], b: tuple[float, float], api_key: str):
-    """a -> b arasındaki gerçek yolu [(lat, lng), ...] nokta listesi olarak döndürür."""
-    body = {"origin": _waypoint(*a)["waypoint"], "destination": _waypoint(*b)["waypoint"], "travelMode": "DRIVE"}
-    data = _post_routes(ROUTES_URL, body, "routes.polyline.encodedPolyline", api_key)
-    if not data.get("routes"):
-        return [a, b]
-    return decode_polyline(data["routes"][0]["polyline"]["encodedPolyline"])
-
-
-def decode_polyline(encoded: str) -> list[tuple[float, float]]:
-    """Google'ın 'encoded polyline' formatını (lat, lng) listesine çevirir.
-
-    Algoritma: her koordinat bir önceki noktaya göre FARK olarak, 5 bitlik
-    parçalar halinde ve ASCII karakterlere (+63) kodlanmıştır.
-    Kaynak: developers.google.com/maps/documentation/utilities/polylinealgorithm
-    """
-    points, index, lat, lng = [], 0, 0, 0
-    while index < len(encoded):
-        for is_lng in (False, True):
-            shift, result = 0, 0
-            while True:
-                b = ord(encoded[index]) - 63
-                index += 1
-                result |= (b & 0x1F) << shift
-                shift += 5
-                if b < 0x20:
-                    break
-            delta = ~(result >> 1) if result & 1 else (result >> 1)
-            if is_lng:
-                lng += delta
-            else:
-                lat += delta
-        points.append((lat / 1e5, lng / 1e5))
-    return points
