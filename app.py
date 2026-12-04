@@ -53,9 +53,9 @@ with sonuc_alani:
         sira = [noktalar["name"][i] for i in tur]
         st.write(" → ".join(sira))
 
-        # Harita: gri altlık, siyah noktalar ve siyah rota çizgisi
+        # Harita: OpenStreetMap altlığı (anahtar istemez), siyah noktalar ve siyah rota çizgisi
         harita = folium.Map(location=[noktalar["lat"].mean(), noktalar["lng"].mean()],
-                            zoom_start=13, tiles="CartoDB positron")
+                            zoom_start=13, tiles="OpenStreetMap")
         rota = []
         for adim, i in enumerate(tur):
             lat = noktalar["lat"][i]
