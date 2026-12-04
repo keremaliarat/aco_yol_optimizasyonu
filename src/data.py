@@ -42,7 +42,6 @@ def _save_dataset(folder: Path, coords_df: pd.DataFrame, dist, dur, legs: dict, 
     coords_df.to_csv(folder / "coordinates.csv", index=False, encoding="utf-8")
     pd.DataFrame(dist, index=names, columns=names).round(3).to_csv(folder / "distance_km.csv", encoding="utf-8")
     pd.DataFrame(dur, index=names, columns=names).round(2).to_csv(folder / "duration_min.csv", encoding="utf-8")
-    (folder / "route_legs.json").write_text(json.dumps(legs, ensure_ascii=False), encoding="utf-8")
     (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
@@ -191,37 +190,3 @@ def load_dataset(prefer: str = "google") -> dict:
         "meta": json.loads((folder / "meta.json").read_text(encoding="utf-8")),
         "folder": folder,
     }
-
-
-def route_geometry(dataset: dict, tour: list[int], api_key: str | None) -> tuple[list[list[tuple[float, float]]], bool]:
-    """Turdaki her ardışık nokta çifti (i -> j) için yol çizgisini döndürür.
-
-    Gerçek veri + API anahtarı varsa Routes API'den gerçek yol çizgisi alınır ve
-    route_legs.json'a önbelleğe yazılır (aynı parça bir daha istenmez).
-    Aksi halde iki nokta düz çizgiyle birleştirilir.
-    Döndürür: (parça listesi, gerçek_yol_mu)
-    """
-    coords = list(zip(dataset["coords"]["lat"], dataset["coords"]["lng"]))
-    legs_file = dataset["folder"] / "route_legs.json"
-    cache = json.loads(legs_file.read_text(encoding="utf-8")) if legs_file.exists() else {}
-    use_real = dataset["meta"]["source"] == "google"
-
-    segments, changed, all_real = [], False, use_real
-    for i, j in zip(tour[:-1], tour[1:]):
-        key = f"{i}-{j}"
-        if use_real and key not in cache and api_key:
-            from src import google_maps as gm
-
-            try:
-                cache[key] = gm.directions_polyline(coords[i], coords[j], api_key)
-                changed = True
-            except gm.GoogleAPIError:
-                pass  # kota dolduysa bu parça düz çizgiyle çizilir
-        if use_real and key in cache:
-            segments.append([tuple(p) for p in cache[key]])
-        else:
-            segments.append([coords[i], coords[j]])
-            all_real = False
-    if changed:
-        legs_file.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
-    return segments, all_real

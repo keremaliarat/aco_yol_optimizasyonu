@@ -88,8 +88,7 @@ python build_data.py
 streamlit run app.py
 ```
 
-Arayüzde soldan parametreler seçilip "Algoritmayı Başlat"a basılıyor. Sağda iterasyon grafiği ve ziyaret
-sırası, solda haritada rota görünüyor.
+Arayüzde soldan parametreler seçilip "Başlat"a basılıyor. Rota sırası, harita ve iterasyon grafiği gösteriliyor.
 
 ## Güvenlik
 
