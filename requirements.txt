@@ -1,7 +1,6 @@
 streamlit>=1.40
 streamlit-folium>=0.22
 folium>=0.17
-plotly>=5.20
 numpy>=1.26
 pandas>=2.1
 requests>=2.31

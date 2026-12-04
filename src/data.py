@@ -1,24 +1,6 @@
-"""
-Veri hazırlama ve önbellek (cache) katmanı
-==========================================
-
-Amaç: Google API'yi SADECE BİR KEZ çağırıp sonuçları diske kaydetmek; uygulama
-sonraki her açılışta API'ye gitmeden bu dosyalardan okusun (hem hızlı hem ücretsiz).
-
-Klasörler
----------
-data/google/    -> Google API'den alınan GERÇEK veriler (build_data.py üretir)
-    coordinates.csv     : isim, enlem, boylam, Google'ın bulduğu adres
-    distance_km.csv     : N x N araç yolu mesafesi (km)
-    duration_min.csv    : N x N sürüş süresi (dakika)
-    route_legs.json     : harita için "i-j" -> gerçek yol çizgisi noktaları
-    meta.json           : verinin kaynağı ve oluşturulma zamanı
-
-data/fallback/  -> API anahtarı OLMADAN uygulamanın açılabilmesi için TAHMİNİ veri.
-    Koordinatlar elle girilmiş yaklaşık değerlerdir; mesafeler kuş uçuşu (Haversine)
-    x 1.3 yol katsayısı, süreler 30 km/sa ortalama şehir içi hız ile TAHMİN edilmiştir.
-    Bu veri GERÇEK DEĞİLDİR, sadece arayüzü denemek içindir.
-"""
+# Veri hazırlama: Google API'den gelen veriyi CSV'ye kaydeder, uygulama sonra buradan okur.
+#   data/google/   -> Google'dan gelen gerçek veri (build_data.py oluşturur)
+#   data/fallback/ -> API verisi yokken kullanılan tahmini veri (kuş uçuşu x 1.3)
 
 from __future__ import annotations
 
@@ -39,9 +21,7 @@ ROAD_FACTOR = 1.3  # şehir içinde yol mesafesi kuş uçuşundan ~%30 uzundur
 CITY_SPEED_KMH = 30.0  # arıza ekibi için ortalama şehir içi hız
 
 
-# ---------------------------------------------------------------------------
-# Yardımcılar
-# ---------------------------------------------------------------------------
+# --- Yardımcılar ---
 def load_locations() -> list[dict]:
     """data/locations.json'daki depo + 15 mahalle listesini okur (index 0 = depo)."""
     with open(LOCATIONS_FILE, encoding="utf-8") as f:
@@ -66,9 +46,7 @@ def _save_dataset(folder: Path, coords_df: pd.DataFrame, dist, dur, legs: dict, 
     (folder / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-# ---------------------------------------------------------------------------
-# 1) GERÇEK veri: Google API ile oluştur
-# ---------------------------------------------------------------------------
+# --- 1) GERÇEK veri: Google API ile oluştur ---
 def build_google_dataset(api_key: str, log=print) -> bool:
     """Geocoding + Routes API çağrılarını yapıp data/google/ altına kaydeder.
 
@@ -174,9 +152,7 @@ def _pairwise_with_cache(coords, api_key: str, log):
     return dist, dur
 
 
-# ---------------------------------------------------------------------------
-# 2) TAHMİNİ veri: API anahtarı yokken kullanılan yedek
-# ---------------------------------------------------------------------------
+# --- 2) TAHMİNİ veri: API anahtarı yokken kullanılan yedek ---
 def build_fallback_dataset() -> None:
     """locations.json'daki YAKLAŞIK koordinatlardan tahmini matris üretir."""
     locs = load_locations()
@@ -198,9 +174,7 @@ def build_fallback_dataset() -> None:
     _save_dataset(FALLBACK_DIR, coords_df, dist, dur, legs={}, meta=meta)
 
 
-# ---------------------------------------------------------------------------
-# Okuma
-# ---------------------------------------------------------------------------
+# --- Okuma ---
 def load_dataset(prefer: str = "google") -> dict:
     """Önbellekten veri setini okur. Google verisi yoksa fallback'e düşer.
 

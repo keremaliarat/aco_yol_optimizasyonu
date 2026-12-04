@@ -1,12 +1,6 @@
-"""
-Google Maps API'den koordinat ve mesafe/süre matrisini çekip data/google/ altına kaydeder.
-
-Kullanım:
-    python build_data.py              # gerçek veri (GOOGLE_MAPS_API_KEY gerekir)
-    python build_data.py --fallback   # API'siz TAHMİNİ veriyi yeniden üretir (data/fallback/)
-
-Bu komut bir kez çalıştırıldıktan sonra uygulama API'ye tekrar gitmeden çalışır.
-"""
+# Google API'den koordinat ve mesafe verisini çekip data/google/ klasörüne kaydeder.
+#   python build_data.py             -> gerçek veri (.env içinde GOOGLE_MAPS_API_KEY olmalı)
+#   python build_data.py --fallback  -> tahmini veriyi yeniden üretir
 
 import sys
 

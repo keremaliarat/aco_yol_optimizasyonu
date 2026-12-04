@@ -1,169 +1,83 @@
-"""
-Karınca Kolonisi Optimizasyonu (Ant Colony Optimization - ACO)
-==============================================================
-
-Problem: Gezgin Satıcı Problemi (TSP). Arıza ekibi DEPODAN (index 0) çıkar,
-15 mahallenin her birine TAM BİR KEZ uğrar ve tekrar DEPOYA döner.
-Amaç: toplam maliyeti (km ya da dakika) en aza indirmek.
-
-Fikir (gerçek karıncalardan):
-    Karıncalar yürüdükleri yola "feromon" bırakır. Kısa yoldan dönen karınca daha
-    sık gidip gelir, o yolda daha çok feromon birikir; diğer karıncalar da
-    feromonu yoğun yolları tercih eder. Zamanla feromon buharlaşır, böylece
-    kötü yollar unutulur.
-
-Bir karıncanın i noktasından j noktasına gitme olasılığı:
-
-                    tau[i][j]^alpha * eta[i][j]^beta
-    P(i -> j) = -----------------------------------------      (j henüz ziyaret edilmemişse)
-                 Σ_k  tau[i][k]^alpha * eta[i][k]^beta
-
-    tau  : feromon miktarı       (koloninin "hafızası")
-    eta  : sezgisel bilgi = 1 / mesafe   (yakın olan daha çekici)
-    alpha: feromonun önemi       (büyükse karıncalar sürüyü takip eder)
-    beta : mesafenin önemi       (büyükse karıncalar açgözlü / en yakına gider)
-
-Her iterasyonun sonunda feromon güncellemesi:
-
-    tau[i][j] = (1 - rho) * tau[i][j]  +  Σ_karınca  Q / L_karınca   (karınca i->j kenarını kullandıysa)
-
-    rho : buharlaşma oranı (0-1)
-    Q   : feromon sabiti (bırakılan toplam feromon miktarı)
-    L   : karıncanın tur uzunluğu -> kısa tur = daha çok feromon
-"""
-
-from __future__ import annotations
-
-from dataclasses import dataclass, field
+# Karınca Kolonisi Algoritması (ACO) ile TSP çözümü
+#
+# Ekip depodan (0. nokta) çıkıyor, her mahalleye bir kez uğruyor ve depoya dönüyor.
+#
+# Karınca i noktasındayken j'ye gitme olasılığı:
+#   P(i,j) = tau[i,j]^alpha * eta[i,j]^beta / (tüm gidilmemiş k'lar için toplam)
+#   tau = feromon, eta = 1 / mesafe
+#
+# Her iterasyon sonunda:
+#   tau = (1 - rho) * tau          (buharlaşma)
+#   tau[i,j] += Q / L              (her karınca kendi turundaki kenarlara, L = tur uzunluğu)
 
 import numpy as np
 
 
-@dataclass
-class ACOParams:
-    """Algoritmanın tüm ayarlanabilir parametreleri (Streamlit kenar çubuğundan gelir)."""
-
-    n_ants: int = 30  # karınca sayısı
-    n_iterations: int = 200  # iterasyon sayısı
-    alpha: float = 1.0  # feromon ağırlığı (α)
-    beta: float = 3.0  # mesafe (sezgisel) ağırlığı (β)
-    evaporation: float = 0.1  # buharlaşma oranı (ρ)
-    Q: float = 100.0  # feromon sabiti
-    seed: int | None = 42  # tekrarlanabilir sonuç için rastgelelik tohumu (None = her seferinde farklı)
+def tur_uzunlugu(tur, mesafe):
+    toplam = 0
+    for k in range(len(tur) - 1):
+        toplam += mesafe[tur[k]][tur[k + 1]]
+    return toplam
 
 
-@dataclass
-class ACOResult:
-    best_tour: list[int]  # ör. [0, 5, 3, ..., 0]  (depodan başlar, depoda biter)
-    best_length: float  # en iyi turun toplam maliyeti
-    best_per_iteration: list[float] = field(default_factory=list)  # o ana kadarki en iyi (grafik için)
-    iteration_best: list[float] = field(default_factory=list)  # sadece o iterasyondaki en iyi
-    iteration_mean: list[float] = field(default_factory=list)  # o iterasyondaki ortalama tur
-    found_at_iteration: int = 0  # en iyi tur kaçıncı iterasyonda bulundu
+def tur_olustur(mesafe, feromon, eta, alpha, beta, rng):
+    n = len(mesafe)
+    tur = [0]  # depodan başla
+    gidilmedi = list(range(1, n))
+
+    while gidilmedi:
+        i = tur[-1]
+        # her aday için çekicilik = feromon^alpha * (1/mesafe)^beta
+        cekicilik = np.array([feromon[i][j] ** alpha * eta[i][j] ** beta for j in gidilmedi])
+        olasilik = cekicilik / cekicilik.sum()
+        # rulet tekerleği ile seçim
+        secilen = rng.choice(len(gidilmedi), p=olasilik)
+        tur.append(gidilmedi.pop(secilen))
+
+    tur.append(0)  # depoya dön
+    return tur
 
 
-class AntColony:
-    def __init__(self, cost_matrix, params: ACOParams, start: int = 0):
-        """
-        cost_matrix : N x N matris (km veya dakika). cost[i][j] = i'den j'ye maliyet.
-                      Google verisinde tek yönlü yollar yüzünden cost[i][j] != cost[j][i]
-                      olabilir; algoritma bunu doğal olarak destekler.
-        start       : başlangıç/bitiş noktası (depo) indeksi.
-        """
-        self.cost = np.asarray(cost_matrix, dtype=float)
-        self.n = len(self.cost)
-        self.p = params
-        self.start = start
-        self.rng = np.random.default_rng(params.seed)
+def aco(mesafe, karinca_sayisi=30, iterasyon=200, alpha=1.0, beta=3.0, rho=0.1, Q=100, seed=42):
+    mesafe = np.array(mesafe, dtype=float)
+    n = len(mesafe)
+    rng = np.random.default_rng(seed)
 
-        # Sezgisel bilgi eta = 1 / mesafe. Köşegen (i==i) 0 olduğu için sıfıra bölmeyi önlüyoruz.
-        with np.errstate(divide="ignore"):
-            self.eta = np.where(self.cost > 0, 1.0 / self.cost, 0.0)
+    feromon = np.ones((n, n))  # başta her yolda eşit feromon
+    eta = np.zeros((n, n))
+    eta[mesafe > 0] = 1 / mesafe[mesafe > 0]
 
-        # Başlangıçta tüm yollarda eşit (küçük) feromon var: hiçbir yol "favori" değil.
-        self.tau = np.ones((self.n, self.n))
+    en_iyi_tur = None
+    en_iyi_uzunluk = float("inf")
+    gecmis = []  # her iterasyondaki en iyi uzunluk (grafik için)
 
-    # ------------------------------------------------------------------
-    def tour_length(self, tour: list[int]) -> float:
-        """Turun toplam maliyeti: ardışık her (i, j) çiftinin maliyetlerinin toplamı."""
-        return float(sum(self.cost[i][j] for i, j in zip(tour[:-1], tour[1:])))
+    for it in range(iterasyon):
+        turlar = [tur_olustur(mesafe, feromon, eta, alpha, beta, rng) for _ in range(karinca_sayisi)]
+        uzunluklar = [tur_uzunlugu(t, mesafe) for t in turlar]
 
-    # ------------------------------------------------------------------
-    def _build_tour(self) -> list[int]:
-        """Tek bir karıncanın depodan başlayıp tüm noktaları gezip depoya dönmesi."""
-        tour = [self.start]
-        unvisited = set(range(self.n)) - {self.start}
+        for t, L in zip(turlar, uzunluklar):
+            if L < en_iyi_uzunluk:
+                en_iyi_tur, en_iyi_uzunluk = t, L
 
-        while unvisited:
-            current = tour[-1]
-            candidates = np.array(sorted(unvisited))
+        # feromon güncelleme
+        feromon = feromon * (1 - rho)
+        for t, L in zip(turlar, uzunluklar):
+            for k in range(len(t) - 1):
+                feromon[t[k]][t[k + 1]] += Q / L
 
-            # Olasılık formülünün payı: tau^alpha * eta^beta
-            attractiveness = (self.tau[current, candidates] ** self.p.alpha) * (
-                self.eta[current, candidates] ** self.p.beta
-            )
-            total = attractiveness.sum()
-            if total == 0:  # sayısal olarak hepsi 0 olursa eşit olasılık ver
-                probabilities = np.full(len(candidates), 1 / len(candidates))
-            else:
-                probabilities = attractiveness / total
+        gecmis.append(en_iyi_uzunluk)
 
-            # Rulet tekerleği seçimi: olasılığı yüksek olan daha sık seçilir ama
-            # düşük olanın da şansı vardır (keşif / exploration).
-            next_node = int(self.rng.choice(candidates, p=probabilities))
-            tour.append(next_node)
-            unvisited.remove(next_node)
-
-        tour.append(self.start)  # ekip depoya geri döner
-        return tour
-
-    # ------------------------------------------------------------------
-    def _update_pheromones(self, tours: list[list[int]], lengths: list[float]) -> None:
-        """1) Buharlaştır  2) Her karınca kendi turuna Q / L kadar feromon bıraksın."""
-        self.tau *= 1.0 - self.p.evaporation  # buharlaşma
-
-        for tour, length in zip(tours, lengths):
-            deposit = self.p.Q / length  # kısa tur -> daha çok feromon
-            for i, j in zip(tour[:-1], tour[1:]):
-                self.tau[i, j] += deposit
-
-        # Feromonun tamamen sıfırlanıp olasılıkları bozmasını önlemek için alt sınır
-        np.maximum(self.tau, 1e-10, out=self.tau)
-
-    # ------------------------------------------------------------------
-    def run(self, progress_callback=None) -> ACOResult:
-        """Ana döngü: her iterasyonda tüm karıncalar tur kurar, sonra feromon güncellenir."""
-        best_tour, best_length, found_at = None, float("inf"), 0
-        best_hist, iter_best_hist, iter_mean_hist = [], [], []
-
-        for it in range(self.p.n_iterations):
-            tours = [self._build_tour() for _ in range(self.p.n_ants)]
-            lengths = [self.tour_length(t) for t in tours]
-
-            # Bu iterasyonun en iyisi, genel en iyiden iyiyse kaydet
-            k = int(np.argmin(lengths))
-            if lengths[k] < best_length:
-                best_tour, best_length, found_at = tours[k], lengths[k], it + 1
-
-            self._update_pheromones(tours, lengths)
-
-            best_hist.append(best_length)
-            iter_best_hist.append(lengths[k])
-            iter_mean_hist.append(float(np.mean(lengths)))
-            if progress_callback:
-                progress_callback(it + 1, self.p.n_iterations, best_length)
-
-        return ACOResult(best_tour, best_length, best_hist, iter_best_hist, iter_mean_hist, found_at)
+    return en_iyi_tur, en_iyi_uzunluk, gecmis
 
 
-def nearest_neighbor_tour(cost_matrix, start: int = 0) -> tuple[list[int], float]:
-    """Karşılaştırma için basit 'en yakın komşu' sezgiseli: her adımda en yakın noktaya git."""
-    cost = np.asarray(cost_matrix, dtype=float)
-    n = len(cost)
-    tour, unvisited = [start], set(range(n)) - {start}
-    while unvisited:
-        nxt = min(unvisited, key=lambda j: cost[tour[-1], j])
-        tour.append(nxt)
-        unvisited.remove(nxt)
-    tour.append(start)
-    return tour, float(sum(cost[i, j] for i, j in zip(tour[:-1], tour[1:])))
+def en_yakin_komsu(mesafe):
+    # karşılaştırma için: her adımda en yakın gidilmemiş noktaya git
+    n = len(mesafe)
+    tur = [0]
+    gidilmedi = list(range(1, n))
+    while gidilmedi:
+        j = min(gidilmedi, key=lambda x: mesafe[tur[-1]][x])
+        tur.append(j)
+        gidilmedi.remove(j)
+    tur.append(0)
+    return tur, tur_uzunlugu(tur, mesafe)
