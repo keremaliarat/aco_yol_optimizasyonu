@@ -1,0 +1,149 @@
+# ⚡ Uşak Elektrik Arıza Ekibi – Karınca Kolonisi (ACO) ile Rota Optimizasyonu
+
+**Senaryo 2:** Elektrik firması, Uşak ilinde 15 farklı mahallede aynı anda arıza bildirimi almıştır.
+Tek bir teknik ekip, depodan (elektrik dağıtım işletmesi) çıkıp tüm lokasyonları **minimum sürede / mesafede**
+gezerek müdahale etmeli ve depoya geri dönmelidir.
+
+Bu bir **Gezgin Satıcı Problemi (TSP)**'dir. Derste kuş uçuşu mesafelerle yapılan uygulama burada
+**Google Maps API**'den alınan gerçek koordinatlar ve **araç yolu (driving)** mesafe/süre verisiyle yapılmıştır.
+En kısa tur, Python ile sıfırdan yazılmış bir **Karınca Kolonisi Algoritması (ACO)** ile bulunur ve
+sonuçlar bir **Streamlit** arayüzünde gösterilir.
+
+---
+
+## 📁 Proje yapısı
+
+```
+aco_yol_optimizasyonu/
+├── app.py                    # Streamlit arayüzü
+├── build_data.py             # Google API'den koordinat + mesafe matrisini çekip kaydeder
+├── aco_usak_ariza.ipynb      # Adım adım açıklamalı notebook
+├── src/
+│   ├── aco.py                # Karınca Kolonisi Algoritması (yorumlu)
+│   ├── google_maps.py        # Geocoding, Distance Matrix, Directions API çağrıları
+│   └── data.py               # Önbellek (CSV/JSON) okuma-yazma, fallback veri
+├── data/
+│   ├── locations.json        # Depo + 15 mahalle (Google'a gönderilecek adresler)
+│   ├── google/               # Google API'den gelen GERÇEK veri (build_data.py üretir)
+│   └── fallback/             # API anahtarı yokken kullanılan TAHMİNİ veri (bkz. BENI_OKU.md)
+├── .env.example              # API anahtarı şablonu
+├── .streamlit/secrets.toml.example
+├── requirements.txt
+└── .gitignore                # .env, .streamlit/secrets.toml, figure/ hariç tutulur
+```
+
+## 📍 Lokasyonlar
+
+| # | Lokasyon | Rol |
+|---|----------|-----|
+| 0 | Elektrik Dağıtım Uşak İşletme | **Depo** (başlangıç ve bitiş) |
+| 1–15 | Kemalöz, Atatürk, Cumhuriyet, Fatih, İslice, Karaağaç, Dikilitaş, Elmalıdere, Durak, Ünalan, Kurtuluş, Bozkuş, Esentepe, Mehmet Akif Ersoy, Aybey mahalleleri | Arıza noktaları |
+
+Liste `data/locations.json` dosyasındadır; buraya yeni mahalle eklenebilir. Depo adresi Google'da
+bulunamazsa otomatik olarak yedek adres (Uşak Cumhuriyet Meydanı) kullanılır.
+
+## 🔄 Veri akışı
+
+```
+locations.json ──Geocoding API──► coordinates.csv
+                                       │
+                         Distance Matrix API (driving)
+                                       ▼
+                     distance_km.csv  +  duration_min.csv   ◄── uygulama BURADAN okur
+                                       │
+                                     ACO ──► en iyi tur ──Directions API──► haritada gerçek yol çizgisi
+                                                                            (route_legs.json'a önbelleklenir)
+```
+
+* API **yalnızca bir kez** çağrılır, sonuçlar `data/google/` altına CSV/JSON olarak kaydedilir.
+  Uygulama sonraki açılışlarda API'ye gitmez (hızlı ve ücretsiz kotayı harcamaz).
+* Distance Matrix API tek istekte en fazla 100 eleman kabul ettiği için 16 × 16 = 256'lık matris
+  6'şar satırlık parçalar halinde istenip birleştirilir.
+* Google mesafeleri tek yönlü yollar nedeniyle **asimetrik** olabilir (A→B ≠ B→A); algoritma bunu destekler.
+
+> ⚠️ **API anahtarı olmadan** uygulama `data/fallback/` klasöründeki **TAHMİNİ** veriyle açılır
+> (yaklaşık koordinatlar, kuş uçuşu × 1.3). Arayüzde bu durum kırmızı uyarıyla belirtilir.
+> Ödevdeki gerçek sonuçlar için mutlaka kendi API anahtarınızla `python build_data.py` çalıştırın.
+
+## 🐜 Karınca Kolonisi Algoritması (`src/aco.py`)
+
+1. Başlangıçta tüm yollarda eşit feromon (τ = 1) vardır. Sezgisel bilgi η = 1 / mesafe.
+2. Her iterasyonda `karınca sayısı` kadar karınca depodan çıkar. Bulunduğu `i` noktasından
+   henüz gitmediği bir `j` noktasını şu olasılıkla seçer (rulet tekerleği):
+
+   P(i→j) = τᵢⱼ^α · ηᵢⱼ^β / Σₖ τᵢₖ^α · ηᵢₖ^β
+
+3. Tüm noktaları gezen karınca depoya döner, tur uzunluğu L hesaplanır.
+4. Feromon güncellemesi: önce buharlaşma `τ ← (1 − ρ)·τ`, sonra her karınca kullandığı kenarlara `Q / L` ekler.
+   Kısa turlar daha çok feromon bırakır → sonraki karıncalar o yolları daha sık seçer.
+5. Her iterasyonda o ana kadarki en iyi tur kaydedilir (iterasyon grafiği buradan çizilir).
+
+| Parametre | Anlamı | Varsayılan |
+|-----------|--------|-----------|
+| Karınca sayısı | Her iterasyonda kurulan tur sayısı | 30 |
+| İterasyon sayısı | Koloni kaç kez güncellenecek | 200 |
+| α (alpha) | Feromonun önemi – büyükse sürüyü takip eder | 1.0 |
+| β (beta) | Mesafenin önemi – büyükse en yakına gider (açgözlü) | 3.0 |
+| ρ (rho) | Buharlaşma oranı – büyükse eski bilgi hızla unutulur | 0.1 |
+| Q | Bırakılan feromon miktarı sabiti | 100 |
+| seed | Rastgelelik tohumu; sabitlenirse sonuç tekrarlanabilir | 42 |
+
+Karşılaştırma için basit **en yakın komşu** sezgiseli de hesaplanır; ACO genellikle ondan daha kısa tur bulur.
+
+## 🚀 Kurulum
+
+```bash
+git clone https://github.com/keremaliarat/aco_yol_optimizasyonu.git
+cd aco_yol_optimizasyonu
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+### 🔑 Google Maps API anahtarı
+
+1. [Google Cloud Console](https://console.cloud.google.com/)'da bir proje oluşturun, faturalandırmayı açın (aylık ücretsiz kullanım hakkı vardır).
+2. **Geocoding API**, **Distance Matrix API** ve **Directions API**'yi etkinleştirin.
+3. *APIs & Services → Credentials* bölümünden bir API anahtarı oluşturun (tercihen bu üç API ile sınırlandırın).
+4. Anahtarı **iki yoldan biriyle** projeye verin:
+
+```bash
+cp .env.example .env                                   # .env içine GOOGLE_MAPS_API_KEY=... yazın
+# veya
+cp .streamlit/secrets.toml.example .streamlit/secrets.toml
+```
+
+Bu iki dosya da `.gitignore` içindedir, **GitHub'a gönderilmez**. Koda hiçbir yerde anahtar yazılmamıştır.
+
+### 📥 Gerçek veriyi çekme (bir kez)
+
+```bash
+python build_data.py
+```
+
+Çıktı `data/google/` klasörüne yazılır. `coordinates.csv` dosyasını açıp koordinatların doğru mahalleye
+düştüğünü kontrol edin. Aynı işlem arayüzdeki **"Koordinat ve mesafeleri Google'dan yeniden çek"** butonuyla da yapılabilir.
+
+## 🖥️ Kullanım
+
+```bash
+streamlit run app.py
+```
+
+* **Kenar çubuğu:** amaç (mesafe ya da süre), karınca sayısı, iterasyon sayısı, α, β, ρ, Q, sabit seed.
+* **🐜 Algoritmayı Başlat** ile ACO çalışır; ilerleme çubuğunda anlık en iyi değer görünür.
+* **Harita:** en iyi rota, ziyaret sırası numaralarıyla (API anahtarı varsa gerçek yol çizgisiyle).
+* **İterasyon grafiği:** şimdiye kadarki en iyi, iterasyonun en iyisi ve iterasyon ortalaması.
+* **Ziyaret sırası tablosu:** her ayağın mesafesi ve süresi; altında tam mesafe/süre matrisi.
+
+Notebook için: `jupyter notebook aco_usak_ariza.ipynb` (grafikler `figure/` klasörüne kaydedilir, bu klasör de `.gitignore` içindedir).
+
+## 🔒 Güvenlik
+
+* `.env`, `.streamlit/secrets.toml` ve `figure/` `.gitignore` içindedir.
+* Repoda yalnızca **örnek** dosyalar (`.env.example`, `secrets.toml.example`) vardır; gerçek anahtar yoktur.
+* Önbelleğe alınan CSV/JSON dosyalarında anahtar bulunmaz, sadece koordinat ve mesafe verisi vardır.
+
+## 🛠️ Kullanılan teknolojiler
+
+Python 3.10+, NumPy, pandas, requests, Streamlit, Folium (streamlit-folium), Plotly, Matplotlib, Google Maps Platform (Geocoding, Distance Matrix, Directions).
