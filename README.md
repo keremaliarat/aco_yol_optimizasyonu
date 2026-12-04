@@ -36,11 +36,12 @@ aco_yol_optimizasyonu/
 
 | # | Lokasyon | Rol |
 |---|----------|-----|
-| 0 | Elektrik Dağıtım Uşak İşletme | **Depo** (başlangıç ve bitiş) |
-| 1–15 | Kemalöz, Atatürk, Cumhuriyet, Fatih, İslice, Karaağaç, Dikilitaş, Elmalıdere, Durak, Ünalan, Kurtuluş, Bozkuş, Esentepe, Mehmet Akif Ersoy, Aybey mahalleleri | Arıza noktaları |
+| 0 | Elektrik Dağıtım Uşak İşletme (OEDAŞ, Fevzi Çakmak Mah., Halil Kaya Gedik Bulvarı) | **Depo** (başlangıç ve bitiş) |
+| 1–15 | Kemalöz, Atatürk, Cumhuriyet, Fatih, Dikilitaş, Mehmet Akif Ersoy, Işık, Kalfa, Köme, Kurtuluş, İslice, Durak, Elmalıdere, Ünalan, Aybey mahalleleri | Arıza noktaları |
 
-Liste `data/locations.json` dosyasındadır; buraya yeni mahalle eklenebilir. Depo adresi Google'da
-bulunamazsa otomatik olarak yedek adres (Uşak Cumhuriyet Meydanı) kullanılır.
+Hepsi Uşak Merkez ilçesindeki mahallelerdir; Google Geocoding sonuçları `data/google/coordinates.csv`
+dosyasındadır (`address` sütununda Google'ın bulduğu adres). Liste `data/locations.json` dosyasındadır;
+buraya yeni mahalle eklenebilir. Depo adresi bulunamazsa yedek adres (Cumhuriyet Meydanı) kullanılır.
 
 ## 🔄 Veri akışı
 
@@ -62,8 +63,22 @@ locations.json ──Geocoding API──► coordinates.csv
   etkinleştirilemiyor; Routes API aynı işi yapar. 16 × 16 = 256 elemanlık matris tek istekte alınır.
 * Google mesafeleri tek yönlü yollar nedeniyle **asimetrik** olabilir (A→B ≠ B→A); algoritma bunu destekler.
 
-> ⚠️ **API anahtarı olmadan** uygulama `data/fallback/` klasöründeki **TAHMİNİ** veriyle açılır
-> (yaklaşık koordinatlar, kuş uçuşu × 1.3). Arayüzde bu durum kırmızı uyarıyla belirtilir.
+> ⚠️ **Gerçek mesafe matrisi oluşana kadar** uygulama `data/fallback/` klasöründeki **TAHMİNİ** veriyle açılır
+> (Google'dan alınmış koordinatlar, mesafe = kuş uçuşu × 1.3). Arayüzde bu durum kırmızı uyarıyla belirtilir.
+
+### Ücretsiz "Maps Demo Key" ile kullanım
+
+Demo Key faturalandırma gerektirmez ama **Geocoding** ve **Compute Routes** dışındaki servislere izin vermez
+ve günlük kotası düşüktür. Bu durumda `build_data.py`:
+
+1. Koordinatları alır ve `data/google/coordinates.csv`'ye kaydeder (bir daha istenmez).
+2. Route Matrix'e izin olmadığını görünce nokta çiftlerini tek tek `computeRoutes` ile ister.
+   Kotayı yarıya indirmek için A→B mesafesi B→A için de kullanılır (16 nokta → 120 istek).
+3. Her sonucu anında `data/google/route_cache.json`'a yazar. **Kota dolarsa kaldığı yerde durur;**
+   ertesi gün aynı komut tekrar çalıştırıldığında sadece eksik çiftleri ister.
+4. 120 çiftin hepsi tamamlanınca `distance_km.csv` / `duration_min.csv` oluşur ve uygulama otomatik olarak gerçek veriye geçer.
+
+Faturalandırma açık bir anahtarda ise tüm matris tek bir `computeRouteMatrix` isteğiyle alınır.
 > Ödevdeki gerçek sonuçlar için mutlaka kendi API anahtarınızla `python build_data.py` çalıştırın.
 
 ## 🐜 Karınca Kolonisi Algoritması (`src/aco.py`)

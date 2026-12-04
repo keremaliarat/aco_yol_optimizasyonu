@@ -69,12 +69,56 @@ def _save_dataset(folder: Path, coords_df: pd.DataFrame, dist, dur, legs: dict, 
 # ---------------------------------------------------------------------------
 # 1) GERÇEK veri: Google API ile oluştur
 # ---------------------------------------------------------------------------
-def build_google_dataset(api_key: str, log=print) -> None:
-    """Geocoding + Routes API (mesafe matrisi) çağrılarını yapıp data/google/ altına kaydeder."""
+def build_google_dataset(api_key: str, log=print) -> bool:
+    """Geocoding + Routes API çağrılarını yapıp data/google/ altına kaydeder.
+
+    Döndürür: True = veri seti tamamlandı, False = kota doldu, daha sonra tekrar çalıştırılmalı.
+    """
     from src import google_maps as gm
 
+    GOOGLE_DIR.mkdir(parents=True, exist_ok=True)
+    coords_df = _geocode_all(api_key, log)
+    coords = list(zip(coords_df["lat"], coords_df["lng"]))
+
+    log("Routes API ile mesafe/süre matrisi alınıyor...")
+    try:
+        dist, dur = gm.distance_matrix(coords, api_key)  # tek istekte 16 x 16
+        note = "computeRouteMatrix"
+    except gm.GoogleAPIError as e:
+        if e.status != "PERMISSION_DENIED":
+            raise
+        # Demo Key computeRouteMatrix'e izin vermiyor -> çiftleri tek tek, önbellekleyerek hesapla
+        result = _pairwise_with_cache(coords, api_key, log)
+        if result is None:
+            return False
+        dist, dur = result
+        note = "computeRoutes, çift çift (A->B ve B->A aynı kabul edildi)"
+
+    meta = {
+        "source": "google",
+        "label": f"Google Maps Geocoding + Routes API ({note}) - gerçek araç yolu verisi",
+        "created_at": datetime.now().isoformat(timespec="seconds"),
+    }
+    _save_dataset(GOOGLE_DIR, coords_df, dist, dur, legs={}, meta=meta)
+    log(f"Kaydedildi: {GOOGLE_DIR}")
+    return True
+
+
+def _geocode_all(api_key: str, log) -> pd.DataFrame:
+    """Tüm lokasyonları koordinata çevirir. Sonuç coordinates.csv'ye yazılır ve bir dahaki
+    çalıştırmada (lokasyon listesi değişmediyse) API'ye gitmeden oradan okunur."""
+    from src import google_maps as gm
+
+    locs = load_locations()
+    cache_file = GOOGLE_DIR / "coordinates.csv"
+    if cache_file.exists():
+        cached = pd.read_csv(cache_file)
+        if cached["name"].tolist() == [l["name"] for l in locs]:
+            log("Koordinatlar önbellekten okundu (data/google/coordinates.csv).")
+            return cached
+
     rows = []
-    for loc in load_locations():
+    for loc in locs:
         result = gm.geocode(loc["query"], api_key)
         if result is None and loc.get("yedek_query"):  # depo adresi bulunamazsa şehir merkezi
             log(f"  '{loc['query']}' bulunamadı, yedek adres deneniyor...")
@@ -82,21 +126,52 @@ def build_google_dataset(api_key: str, log=print) -> None:
         if result is None:
             raise RuntimeError(f"Koordinat bulunamadı: {loc['query']}")
         lat, lng, address = result
-        log(f"  {loc['name']:<38} -> {lat:.5f}, {lng:.5f}")
+        log(f"  {loc['name']:<38} -> {lat:.5f}, {lng:.5f}  ({address})")
         rows.append({"name": loc["name"], "lat": lat, "lng": lng, "address": address})
-
     coords_df = pd.DataFrame(rows)
-    coords = list(zip(coords_df["lat"], coords_df["lng"]))
-    log("Routes API ile mesafe/süre matrisi alınıyor...")
-    dist, dur = gm.distance_matrix(coords, api_key)
+    coords_df.to_csv(cache_file, index=False, encoding="utf-8")
+    return coords_df
 
-    meta = {
-        "source": "google",
-        "label": "Google Maps Geocoding + Routes API (gerçek araç yolu verisi)",
-        "created_at": datetime.now().isoformat(timespec="seconds"),
-    }
-    _save_dataset(GOOGLE_DIR, coords_df, dist, dur, legs={}, meta=meta)
-    log(f"Kaydedildi: {GOOGLE_DIR}")
+
+def _pairwise_with_cache(coords, api_key: str, log):
+    """Her nokta çifti için computeRoutes çağırır; her sonucu ANINDA route_cache.json'a yazar.
+
+    Demo Key'in günlük kotası dolarsa kaldığı yerde durur. Komut ertesi gün tekrar
+    çalıştırıldığında sadece EKSİK çiftleri ister. Kotayı yarıya indirmek için A->B mesafesi
+    B->A için de kullanılır (şehir içinde fark çok küçüktür): 16 nokta -> 120 istek.
+    """
+    from src import google_maps as gm
+
+    cache_file = GOOGLE_DIR / "route_cache.json"
+    cache = json.loads(cache_file.read_text(encoding="utf-8")) if cache_file.exists() else {}
+    n = len(coords)
+    pairs = [(i, j) for i in range(n) for j in range(i + 1, n)]
+    todo = [p for p in pairs if f"{p[0]}-{p[1]}" not in cache]
+    log(f"Route Matrix izni yok -> çift çift hesaplanıyor: {len(pairs) - len(todo)}/{len(pairs)} önbellekte, {len(todo)} kaldı.")
+
+    for k, (i, j) in enumerate(todo, 1):
+        try:
+            cache[f"{i}-{j}"] = gm.route_between(coords[i], coords[j], api_key)
+        except gm.GoogleAPIError as e:
+            if e.status != "RESOURCE_EXHAUSTED":
+                raise
+            done = len(pairs) - len(todo) + k - 1
+            log(f"⚠️ Günlük kota doldu. {done}/{len(pairs)} rota kaydedildi. Yarın aynı komutu tekrar "
+                "çalıştırın, kaldığı yerden devam eder.")
+            return None
+        finally:
+            cache_file.write_text(json.dumps(cache), encoding="utf-8")
+        if k % 10 == 0:
+            log(f"  {len(pairs) - len(todo) + k}/{len(pairs)}")
+
+    dist = [[0.0] * n for _ in range(n)]
+    dur = [[0.0] * n for _ in range(n)]
+    for key, (km, minutes) in cache.items():
+        i, j = map(int, key.split("-"))
+        if i < n and j < n:
+            dist[i][j] = dist[j][i] = km
+            dur[i][j] = dur[j][i] = minutes
+    return dist, dur
 
 
 # ---------------------------------------------------------------------------
@@ -115,7 +190,7 @@ def build_fallback_dataset() -> None:
     meta = {
         "source": "fallback",
         "label": (
-            "TAHMİNİ VERİ - Google API kullanılmadı. Koordinatlar yaklaşık, mesafe = kuş uçuşu x "
+            "TAHMİNİ MESAFE - Koordinatlar Google Geocoding'den alındı ama mesafe matrisi henüz yok: mesafe = kuş uçuşu x "
             f"{ROAD_FACTOR}, süre = {CITY_SPEED_KMH:.0f} km/sa varsayımı."
         ),
         "created_at": datetime.now().isoformat(timespec="seconds"),
@@ -163,8 +238,11 @@ def route_geometry(dataset: dict, tour: list[int], api_key: str | None) -> tuple
         if use_real and key not in cache and api_key:
             from src import google_maps as gm
 
-            cache[key] = gm.directions_polyline(coords[i], coords[j], api_key)
-            changed = True
+            try:
+                cache[key] = gm.directions_polyline(coords[i], coords[j], api_key)
+                changed = True
+            except gm.GoogleAPIError:
+                pass  # kota dolduysa bu parça düz çizgiyle çizilir
         if use_real and key in cache:
             segments.append([tuple(p) for p in cache[key]])
         else:
