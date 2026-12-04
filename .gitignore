@@ -1,0 +1,14 @@
+# --- Gizli bilgiler (ASLA repoya gönderilmez) ---
+.env
+.streamlit/secrets.toml
+
+# --- Üretilen grafik/şekiller ---
+figure/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
