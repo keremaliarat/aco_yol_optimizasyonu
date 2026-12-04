@@ -1,34 +1,14 @@
-"""
-Google Maps API yardımcı fonksiyonları
-======================================
-
-Bu modül iki Google Maps Platform servisini doğrudan HTTP (REST) çağrısı ile kullanır:
-
-1. Geocoding API (v4) -> adres / mahalle adı  ==>  (enlem, boylam)
-2. Routes API
-   a) computeRouteMatrix -> N x N araç yolu mesafesi (metre) ve süresi (saniye)
-   b) computeRoutes      -> iki nokta arasındaki rota: mesafe, süre ve yol çizgisi
-
-Ücretsiz "Maps Demo Key" (faturalandırma gerektirmeyen deneme anahtarı) Geocoding v4 ve
-computeRoutes'a izin verir ama computeRouteMatrix'e izin vermez ve günlük kotası düşüktür.
-Bu durumda matris, nokta çiftleri için computeRoutes çağrılarak parça parça doldurulur
-(bkz. src/data.py -> _pairwise_with_cache).
-
-Not: Eski "Distance Matrix API" ve "Directions API", Mart 2025'ten sonra açılan
-Google Cloud projelerinde etkinleştirilemiyor ("legacy API"). Bu yüzden yerlerine
-Google'ın önerdiği yeni Routes API kullanılmıştır; yaptığı iş aynıdır.
-
-`googlemaps` kütüphanesi yerine `requests` kullandık; böylece her isteğin hangi
-URL'ye, hangi parametrelerle gittiği açıkça görülebiliyor (sunumda anlatması kolay).
-
-API anahtarı ASLA koda yazılmaz. `get_api_key()` sırasıyla şunlara bakar:
-    1) Streamlit secrets  (.streamlit/secrets.toml -> GOOGLE_MAPS_API_KEY)
-    2) Ortam değişkeni / .env dosyası (GOOGLE_MAPS_API_KEY)
-"""
+# Google Maps API çağrıları (requests ile doğrudan REST)
+#   geocode()          -> Geocoding API: adres -> (enlem, boylam)
+#   distance_matrix()  -> Routes API computeRouteMatrix: N x N mesafe / süre
+#   route_between()    -> Routes API computeRoutes: tek rota (Demo Key matrise izin vermediği için)
+#   directions_polyline() -> haritada gerçek yol çizgisi
+# API anahtarı .env veya .streamlit/secrets.toml dosyasından okunur, koda yazılmaz.
 
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import requests
 
@@ -37,9 +17,7 @@ ROUTE_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRoute
 ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
 
 
-# ---------------------------------------------------------------------------
-# API anahtarı
-# ---------------------------------------------------------------------------
+# --- API anahtarı ---
 def get_api_key() -> str | None:
     """API anahtarını secrets.toml veya .env'den okur. Bulamazsa None döner."""
     # 1) Streamlit secrets (sadece Streamlit içinde çalışırken anlamlı)
@@ -47,7 +25,9 @@ def get_api_key() -> str | None:
         import streamlit as st
 
         # st.secrets'i sadece uygulama Streamlit içinde çalışıyorsa oku (build_data.py'de uyarı vermesin)
-        key = st.secrets.get("GOOGLE_MAPS_API_KEY") if st.runtime.exists() else None  # dosya yoksa hata fırlatabilir
+        key = None
+        if st.runtime.exists() and Path(".streamlit/secrets.toml").exists():
+            key = st.secrets.get("GOOGLE_MAPS_API_KEY")  # dosya yoksa hata fırlatabilir
         if key:
             return str(key)
     except Exception:
@@ -96,9 +76,7 @@ def _waypoint(lat: float, lng: float) -> dict:
     return {"waypoint": {"location": {"latLng": {"latitude": lat, "longitude": lng}}}}
 
 
-# ---------------------------------------------------------------------------
-# 1) Geocoding
-# ---------------------------------------------------------------------------
+# --- 1) Geocoding ---
 def geocode(address: str, api_key: str) -> tuple[float, float, str] | None:
     """Bir adresi (ör. 'Kemalöz Mahallesi, Merkez, Uşak, Türkiye') koordinata çevirir.
 
@@ -118,9 +96,7 @@ def geocode(address: str, api_key: str) -> tuple[float, float, str] | None:
     return loc["latitude"], loc["longitude"], best.get("formattedAddress", "")
 
 
-# ---------------------------------------------------------------------------
-# 2) Mesafe / süre matrisi (Routes API - computeRouteMatrix)
-# ---------------------------------------------------------------------------
+# --- 2) Mesafe / süre matrisi (Routes API - computeRouteMatrix) ---
 def distance_matrix(coords: list[tuple[float, float]], api_key: str):
     """Tüm noktalar arası ARAÇ YOLU mesafe (km) ve süre (dk) matrislerini döndürür.
 
@@ -162,9 +138,7 @@ def route_between(a: tuple[float, float], b: tuple[float, float], api_key: str) 
     return route.get("distanceMeters", 0) / 1000.0, float(route.get("duration", "0s").rstrip("s")) / 60.0
 
 
-# ---------------------------------------------------------------------------
-# 3) Yol çizgisi (Routes API - computeRoutes), harita için
-# ---------------------------------------------------------------------------
+# --- 3) Yol çizgisi (Routes API - computeRoutes), harita için ---
 def directions_polyline(a: tuple[float, float], b: tuple[float, float], api_key: str):
     """a -> b arasındaki gerçek yolu [(lat, lng), ...] nokta listesi olarak döndürür."""
     body = {"origin": _waypoint(*a)["waypoint"], "destination": _waypoint(*b)["waypoint"], "travelMode": "DRIVE"}
